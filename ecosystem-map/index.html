@@ -275,7 +275,7 @@
         <p class="side-h">Geography</p>
         <select class="filter" id="regionSel">
           <option value="">All of Denmark</option>
-          <option value="east">Eastern Denmark (Zealand · Lolland-Falster · Bornholm)</option>
+          <option value="east">Eastern Denmark (Hovedstaden · Zealand · Lolland-Falster · Bornholm)</option>
           <option value="west">Western Denmark (Jutland · Funen)</option>
           <option value="Hovedstaden">Hovedstaden (Capital)</option>
           <option value="Sjaelland">Sjælland (Zealand)</option>
@@ -796,7 +796,7 @@ document.getElementById("skinToggle").addEventListener("click",e=>{
 });
 
 // ---- cluster / dataset selector ----
-document.getElementById("ecoSel").addEventListener("change",e=>{state.cluster=e.target.value;state.selected=null;render();});
+document.getElementById("ecoSel").addEventListener("change",e=>{state.cluster=e.target.value;state.selected=null;if(state.cluster==="all"){state.types=new Set(Object.keys(TYPES));syncLegend();}render();});
 
 // ================= External Source (live companies from the Stakeholder Agency Supabase) =================
 const SUPA={base:"https://ctssnfncbjuvgwjzomzv.supabase.co/rest/v1",key:"sb_publishable_AKaamSfaZwa2cuAHnJEoAQ_efDySqjS",table:"ecosystem_companies"};
@@ -829,7 +829,12 @@ const CITY_GEO={
  "risskov":[56.198,10.229,"Midtjylland"],"viby":[56.128,10.142,"Midtjylland"],
  "aalborg":[57.0488,9.9217,"Nordjylland"],"alborg":[57.0488,9.9217,"Nordjylland"],"norresundby":[57.059,9.919,"Nordjylland"],
  "hjorring":[57.46,9.982,"Nordjylland"],"frederikshavn":[57.441,10.546,"Nordjylland"],"hobro":[56.644,9.792,"Nordjylland"],
- "thisted":[56.955,8.694,"Nordjylland"],"bronderslev":[57.27,9.946,"Nordjylland"]
+ "thisted":[56.955,8.694,"Nordjylland"],"bronderslev":[57.27,9.946,"Nordjylland"],
+ "stovring":[56.885,9.837,"Nordjylland"],"nibe":[56.983,9.638,"Nordjylland"],
+ "bagsvaerd":[55.766,12.458,"Hovedstaden"],"vaerlose":[55.783,12.366,"Hovedstaden"],"klampenborg":[55.772,12.586,"Hovedstaden"],"holte":[55.819,12.47,"Hovedstaden"],"hedehusene":[55.652,12.198,"Hovedstaden"],"espergaerde":[56.003,12.544,"Hovedstaden"],"humlebaek":[55.965,12.535,"Hovedstaden"],"lynge":[55.838,12.295,"Hovedstaden"],"kokkedal":[55.886,12.503,"Hovedstaden"],"olstykke":[55.797,12.158,"Hovedstaden"],"fredensborg":[55.971,12.403,"Hovedstaden"],
+ "soro":[55.432,11.558,"Sjaelland"],"lejre":[55.606,11.967,"Sjaelland"],
+ "faaborg":[55.095,10.242,"Syddanmark"],"varde":[55.62,8.48,"Syddanmark"],"hojby":[55.317,10.45,"Syddanmark"],"olholm":[55.77,9.4,"Syddanmark"],"broager":[54.884,9.692,"Syddanmark"],"billund":[55.733,9.117,"Syddanmark"],"vojens":[55.246,9.306,"Syddanmark"],
+ "brabrand":[56.158,10.118,"Midtjylland"],"abyhoj":[56.152,10.165,"Midtjylland"],"grena":[56.415,10.879,"Midtjylland"],"struer":[56.492,8.594,"Midtjylland"],"ry":[56.088,9.763,"Midtjylland"],"solbjerg":[56.03,10.1,"Midtjylland"],"galten":[56.158,9.898,"Midtjylland"],"hinnerup":[56.263,10.062,"Midtjylland"]
 };
 function normCity(s){return String(s||"").toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g,"").replace(/ø/g,"o").replace(/å/g,"a").replace(/æ/g,"ae").replace(/[^a-z ]/g," ").replace(/\s+/g," ").trim();}
 function geoCity(city){const n=normCity(city); if(!n)return null; if(CITY_GEO[n])return CITY_GEO[n];
