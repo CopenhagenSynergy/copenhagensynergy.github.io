@@ -196,6 +196,31 @@
   .n-label{font-size:10px;fill:var(--muted);paint-order:stroke;stroke:var(--surface);stroke-width:3px;pointer-events:none;font-weight:600}
   .map-land{fill:var(--surface-2);stroke:var(--line);stroke-width:.8;stroke-linejoin:round}
   .map-city{font-size:10.5px;fill:var(--faint);font-weight:600;pointer-events:none}
+  .bubble{cursor:pointer;outline:none}
+  .bubble .b-bg{fill:var(--surface);fill-opacity:.94;stroke:var(--line);stroke-width:1}
+  .bubble:hover .b-bg,.bubble:focus-visible .b-bg{stroke:var(--fg);stroke-width:1.6}
+  .bubble .b-n{fill:var(--fg);font-weight:700;pointer-events:none;font-variant-numeric:tabular-nums}
+  #svg.cmd .bubble .b-bg{fill:#0a1430;stroke:#1d4a6e}
+  #svg.cmd .bubble:hover .b-bg,#svg.cmd .bubble:focus-visible .b-bg{stroke:#9fe8d2}
+  #svg.cmd .bubble .b-n{fill:#e6f2fa}
+  .n-label.b-name{font-size:10.5px;fill:var(--fg)}
+  #svg.cmd .n-label.b-name{fill:#5fd0b0}
+  .n-label.hov{font-size:11px;fill:var(--fg)}
+  #svg.cmd .n-label.hov{fill:#ffffff}
+  .grp-h{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+  .grp-h h3{margin:0 0 3px}
+  .grp-sub{font-size:12px;color:var(--muted)}
+  .grp-x{background:none;border:0;padding:4px;cursor:pointer;color:var(--muted)}
+  .grp-x svg{width:16px;height:16px;stroke:currentColor;stroke-width:2;fill:none}
+  .grp-mix{display:flex;flex-wrap:wrap;gap:4px 12px;margin:12px 0 10px;font-size:11.5px;color:var(--muted)}
+  .grp-mix i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:0}
+  .grp-list{display:flex;flex-direction:column;max-height:calc(100vh - 300px);overflow:auto;border-top:1px solid var(--line)}
+  .grp-list button{display:grid;grid-template-columns:12px 1fr auto;gap:8px;align-items:center;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);padding:7px 2px;font:inherit;font-size:12.5px;color:var(--fg);cursor:pointer}
+  .grp-list button:hover{background:var(--line)}
+  .grp-list .dot{width:8px;height:8px;border-radius:50%;display:inline-block}
+  .grp-list .dot.ext{box-shadow:0 0 0 1.5px var(--surface),0 0 0 2.6px currentColor}
+  .grp-list .ci{font-size:11px;color:var(--faint);white-space:nowrap}
+  .grp-back{background:none;border:0;padding:0 0 10px;font:inherit;font-size:12px;color:var(--accent);cursor:pointer}
   .axis{stroke:var(--line);stroke-width:1}
   .axis-txt{font-size:10.5px;fill:var(--faint)}
   .col-head{font-size:12px;font-weight:700;fill:var(--fg)}
@@ -397,7 +422,7 @@ function matches(d){
 const filtered=()=>DATA.filter(matches);
 
 const VIEW_META={
-  map:{t:"Geographic distribution",d:"Members placed on an accurate map of Denmark by the coordinates geocoded from their own website (or the CVR registry). Overlapping points are fanned out; grey dots sit at a shared postal-code centre."},
+  map:{t:"Geographic distribution",d:"Members placed on an accurate map of Denmark by the coordinates geocoded from their own website (or the CVR registry). Zoomed out, nearby members merge into numbered circles: click one to list them, or zoom in to see each dot. Point at a dot to see its name."},
   directory:{t:"Member directory",d:"The full Energy Cluster Denmark roster. Search, filter by type, region or value-chain stage, and open any member's website or profile. (The source has no partnership data, so there is no relationship graph yet.)"},
   chain:{t:"Energy value chain",d:"Every member placed in the stage of the energy system its activity best fits — from generation through to the enabling layer of advisors, finance and research around it."},
   composition:{t:"Ecosystem composition",d:"How the roster breaks down by stakeholder type and value-chain stage. Click a cell to drill into that slice on the map."},
@@ -438,8 +463,71 @@ function showStage(mode){ // 'svg' | 'list' | 'match'
 
 // ---- MAP ----
 const CITIES=[["Copenhagen",55.68,12.57,"end"],["Aarhus",56.15,10.21,"start"],["Odense",55.40,10.39,"middle"],["Aalborg",57.05,9.92,"start"],["Esbjerg",55.47,8.45,"start"]];
-const ZMIN=1, ZMAX=8, LABEL_ALL_K=2.1;
-let MAP_PTS=[], MAP_SHOWN=new Set(), MAP_LAID=-1;
+const ZMIN=1, ZMAX=8;
+// Below SPLIT_K, nearby organisations merge into numbered circles (when more than GROUP_MIN are shown).
+// Names show for the selected dot, search hits and key players; others on hover. From DEEP_K every name that fits is shown.
+const SPLIT_K=2.4, GROUP_MIN=40, DEEP_K=4.5;
+let MAP_PTS=[], MAP_SHOWN=new Set(), MAP_LAID=-1, MAP_COV="";
+const shortName=n=>n.replace(/ (A\/S|ApS|P\/S)$/,"");
+// "Aarhus C", "København K" -> "Aarhus", "Copenhagen" (postal districts are dropped for circle names)
+const placeName=c=>{if(!c)return "";let s=String(c).trim().replace(/\s+(C|K|N|S|V|Ø|NV|NØ|SV|SØ)$/i,"");
+  if(/^(københavn|kobenhavn|copenhagen)$/i.test(s))s="Copenhagen"; else if(/^(aarhus|århus)$/i.test(s))s="Aarhus"; return s;};
+const bubbleR=n=>n<2?5.5:Math.min(44,8+4*Math.log2(n));
+// group the shown points by their real location, merging groups whose circles would touch at the current zoom
+function mapGroups(pts,k,tx,ty){
+  const towns=new Map();
+  pts.forEach(p=>{const key=Math.round(p.ox)+","+Math.round(p.oy);let t=towns.get(key);if(!t){t={ox:p.ox,oy:p.oy,items:[]};towns.set(key,t);}t.items.push(p);});
+  let gs=[...towns.values()].sort((a,b)=>b.items.length-a.items.length).map(t=>({ox:t.ox,oy:t.oy,sx:tx+t.ox*k,sy:ty+t.oy*k,items:t.items.slice(),towns:1,seed:t.items}));
+  for(let pass=0;pass<6;pass++){
+    let merged=false; const out=[];
+    gs.forEach(g=>{
+      const hit=out.find(o=>Math.hypot(o.sx-g.sx,o.sy-g.sy)<bubbleR(o.items.length)+bubbleR(g.items.length)+5);
+      if(hit){hit.items.push(...g.items);hit.towns+=g.towns;merged=true;}else out.push(g);
+    });
+    gs=out; if(!merged)break;
+  }
+  gs.forEach(g=>{
+    const cnt={};g.seed.forEach(p=>{const c=placeName(p.d.city);if(c)cnt[c]=(cnt[c]||0)+1;});
+    const top=Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a])[0];
+    g.name=(top||REGION_LABEL[g.seed[0].d.region]||"This area")+(g.towns>1?" area":"");
+  });
+  return gs;
+}
+function bubbleG(g){
+  const n=g.items.length, r=bubbleR(n), cx=g.sx, cy=g.sy;
+  const G=el("g",{class:"bubble",tabindex:"0",role:"button","aria-label":`${g.name}: ${n} organisations. Open the list and zoom in`});
+  G.appendChild(el("circle",{cx,cy,r,class:"b-bg"}));
+  const rr=r-2.4, C=2*Math.PI*rr; let off=0;
+  Object.keys(TYPES).forEach(t=>{const c=g.items.filter(p=>p.d.type===t).length; if(!c)return; const len=C*c/n;
+    G.appendChild(el("circle",{cx,cy,r:rr,fill:"none",stroke:col(t),"stroke-width":3.4,"stroke-dasharray":`${len.toFixed(2)} ${(C-len).toFixed(2)}`,"stroke-dashoffset":(-off).toFixed(2),transform:`rotate(-90 ${cx.toFixed(1)} ${cy.toFixed(1)})`}));off+=len;});
+  G.appendChild(el("text",{x:cx,y:cy+(r>16?4:3.5),class:"b-n","text-anchor":"middle",style:`font-size:${r>24?13:r>14?11:9.5}px`},[txt(String(n))]));
+  G._lab={x:cx,y:cy,r,text:`${g.name} · ${n}`};
+  G.addEventListener("click",()=>openGroup(g));
+  G.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();openGroup(g);}});
+  return G;
+}
+// clicking a circle lists its organisations in the side panel and zooms in until they separate
+function openGroup(g){
+  state.group={name:g.name,ids:g.items.map(p=>p.d.id)}; state.selected=null;
+  let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9; g.items.forEach(p=>{x0=Math.min(x0,p.x);x1=Math.max(x1,p.x);y0=Math.min(y0,p.y);y1=Math.max(y1,p.y);});
+  const fit=Math.min(MAPW/(x1-x0+80),MAPH/(y1-y0+80));
+  const nk=Math.max(ZMIN,Math.min(ZMAX,Math.max(SPLIT_K,fit)));
+  state.mapK=nk; state.mapTX=MAPW/2-(x0+x1)/2*nk; state.mapTY=MAPH/2-(y0+y1)/2*nk; clampPan(); render();
+}
+// place names greedily, highest priority first, skipping any that would overlap one already placed
+function placeLabels(cands,parent){
+  const boxes=[], hit=b=>boxes.some(o=>b[0]<o[2]&&b[2]>o[0]&&b[1]<o[3]&&b[3]>o[1]);
+  cands.sort((a,b)=>a.pri-b.pri).forEach(c=>{
+    const w=c.text.length*5.7+2, top=c.y-8, bot=c.y+5;
+    const R=[c.x+c.r+3,top,c.x+c.r+3+w,bot], L=[c.x-c.r-3-w,top,c.x-c.r-3,bot];
+    let box=null,anchor="start";
+    if(c.below){const B=[c.x-w/2,c.y+c.r+2,c.x+w/2,c.y+c.r+15];if(c.pri===0||!hit(B)){box=B;anchor="middle";}}
+    else if(c.pri===0||!hit(R))box=R; else if(!hit(L)){box=L;anchor="end";}
+    if(!box)return; boxes.push(box);
+    const x=anchor==="middle"?c.x:anchor==="end"?box[2]:box[0], y=c.below?box[1]+10:c.y+3.5;
+    parent.appendChild(el("text",{x,y,class:"n-label"+(c.cls?" "+c.cls:""),"text-anchor":anchor},[txt(c.text)]));
+  });
+}
 function clampPan(){
   const k=state.mapK, sw=MAPW*k, sh=MAPH*k;
   state.mapTX=Math.max(Math.min(0,MAPW-sw),Math.min(0,state.mapTX));
@@ -463,14 +551,15 @@ function renderMap(list){
     }
     MAP_PTS=pts; MAP_LAID=DATA.length;
   }
-  clampPan(); drawMap();
   const locShown=list.filter(d=>d.lat!=null).length;
-  covEl.hidden=false; covEl.innerHTML=`<b>${locShown}</b> mapped · ${list.length-locShown} without location`;
+  MAP_COV=`<b>${locShown}</b> mapped · ${list.length-locShown} without location`;
+  covEl.hidden=false;
+  clampPan(); drawMap();
 }
 // redraw at the current zoom/pan — markers keep a constant screen size and
 // spread apart as you zoom, so overlapping dots separate and names appear.
 function drawMap(){
-  const k=state.mapK, tx=state.mapTX, ty=state.mapTY, showAll=k>=LABEL_ALL_K;
+  const k=state.mapK, tx=state.mapTX, ty=state.mapTY;
   const cmd=state.mapStyle==="cmd";
   svg.classList.toggle("cmd",cmd);
   const stageEl=svg.closest(".stage"); if(stageEl)stageEl.classList.toggle("cmd",cmd);
@@ -493,13 +582,36 @@ function drawMap(){
   DK_GEO.forEach(poly=>{let d="";poly.forEach(ring=>{ring.forEach((pt,i)=>{const[x,y]=PROJ(pt[0],pt[1]);d+=(i?"L":"M")+x.toFixed(1)+" "+y.toFixed(1);});d+="Z";});gLand.appendChild(el("path",{d,class:"map-land","fill-rule":"evenodd","vector-effect":"non-scaling-stroke"}));});
   svg.appendChild(gLand);
   const vis=(x,y,m)=>x>=-m&&x<=MAPW+m&&y>=-m&&y<=MAPH+m;
-  CITIES.forEach(([nm,la,lo,anc])=>{const[wx,wy]=PROJ(lo,la),x=tx+wx*k,y=ty+wy*k;if(!vis(x,y,24))return;svg.appendChild(el("circle",{cx:x,cy:y,r:2,fill:cmd?"#3f6f8a":"var(--faint)"}));svg.appendChild(el("text",{x:x+(anc==="end"?-6:anc==="start"?6:0),y:y-5,class:"map-city","text-anchor":anc},[txt(nm)]));});
-  const gN=el("g",cmd?{filter:"url(#glow)"}:{});
-  const plot=MAP_PTS.map(p=>({p,x:tx+p.x*k,y:ty+p.y*k})).filter(o=>vis(o.x,o.y,14));
-  plot.forEach(o=>{const shown=MAP_SHOWN.has(o.p.d.id); if(!shown&&o.p.d.cluster==="external")return; gN.appendChild(nodeG(o.p.d,o.x,o.y,o.p.r,!shown));});
+  const shownPts=MAP_PTS.filter(p=>MAP_SHOWN.has(p.d.id));
+  const grouped=k<SPLIT_K&&shownPts.length>GROUP_MIN;
+  const gN=el("g",cmd?{filter:"url(#glow)"}:{}), gL=el("g"), cands=[];
+  const q=state.q.trim();
+  let bubbles=[];
+  if(grouped){
+    // organisations sit at their real location; places close together share one numbered circle
+    bubbles=mapGroups(shownPts,k,tx,ty).filter(g=>vis(g.sx,g.sy,50));
+    bubbles.forEach(g=>{
+      if(g.items.length===1){const p=g.items[0],node=nodeG(p.d,g.sx,g.sy,p.r,false);node._lab={x:g.sx,y:g.sy,r:p.r,text:shortName(p.d.name)};gN.appendChild(node);}
+      else{gN.appendChild(bubbleG(g)); if(g.items.length>=6)cands.push({x:g.sx,y:g.sy,r:bubbleR(g.items.length),text:g.name,pri:1,below:true,cls:"b-name"});}
+    });
+    const sp=shownPts.find(p=>p.d.id===state.selected);
+    if(sp){const x=tx+sp.ox*k,y=ty+sp.oy*k;gN.appendChild(nodeG(sp.d,x,y,sp.r+1,false));cands.push({x,y,r:sp.r+1,text:shortName(sp.d.name),pri:0});}
+  }else{
+    const plot=MAP_PTS.map(p=>({p,x:tx+p.x*k,y:ty+p.y*k})).filter(o=>vis(o.x,o.y,14));
+    plot.forEach(o=>{const d=o.p.d,shown=MAP_SHOWN.has(d.id); if(!shown&&d.cluster==="external")return;
+      const node=nodeG(d,o.x,o.y,o.p.r,!shown); if(shown)node._lab={x:o.x,y:o.y,r:o.p.r,text:shortName(d.name)}; gN.appendChild(node);
+      if(!shown)return;
+      const pri=d.id===state.selected?0:q?1:ANCHORS.test(d.name)?2:k>=DEEP_K?3:-1;
+      if(pri>=0)cands.push({x:o.x,y:o.y,r:o.p.r,text:shortName(d.name),pri});});
+  }
+  // the five reference cities, unless a circle already sits on top of the name
+  CITIES.forEach(([nm,la,lo,anc])=>{const[wx,wy]=PROJ(lo,la),x=tx+wx*k,y=ty+wy*k;if(!vis(x,y,24))return;
+    if(bubbles.some(g=>g.items.length>1&&Math.hypot(g.sx-x,g.sy-y)<bubbleR(g.items.length)+40))return;
+    svg.appendChild(el("circle",{cx:x,cy:y,r:2,fill:cmd?"#3f6f8a":"var(--faint)"}));svg.appendChild(el("text",{x:x+(anc==="end"?-6:anc==="start"?6:0),y:y-5,class:"map-city","text-anchor":anc},[txt(nm)]));});
   svg.appendChild(gN);
-  plot.forEach(o=>{ if(MAP_SHOWN.has(o.p.d.id)&&(o.p.d.id===state.selected||ANCHORS.test(o.p.d.name)||showAll))
-    svg.appendChild(el("text",{x:o.x+o.p.r+3,y:o.y+3.5,class:"n-label"},[txt(o.p.d.name.replace(/ (A\/S|ApS|P\/S)$/,""))])); });
+  placeLabels(cands,gL); svg.appendChild(gL);
+  svg.appendChild(el("g",{id:"mapHover"}));
+  covEl.innerHTML=MAP_COV;
   const zl=document.getElementById("zlvl"); if(zl)zl.textContent=(Math.round(k*10)/10)+"×";
   svg.style.cursor=k>1?"grab":"";
 }
@@ -738,12 +850,31 @@ function renderMatchResults(){
 }
 
 // ---- detail ----
-function select(id){state.selected=(state.selected===id?null:id);render();}
+function select(id){state.selected=(state.selected===id?null:id);if(state.group&&state.selected&&!state.group.ids.includes(state.selected))state.group=null;render();}
+// side-panel list of the organisations inside a clicked map circle
+function renderGroupDetail(box){
+  const g=state.group, shown=new Set(filtered().map(d=>d.id));
+  const items=g.ids.map(byId).filter(d=>d&&shown.has(d.id));
+  const order=Object.keys(TYPES);
+  items.sort((a,b)=>order.indexOf(a.type)-order.indexOf(b.type)||a.name.localeCompare(b.name,"da"));
+  const mix=order.map(t=>({t,n:items.filter(d=>d.type===t).length})).filter(o=>o.n);
+  box.innerHTML=`<div class="grp-h"><div><h3>${esc(g.name)}</h3><div class="grp-sub">${items.length} organisation${items.length===1?"":"s"} · click one to open its profile</div></div><button class="grp-x" aria-label="Close this list"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div class="grp-mix">${mix.map(o=>`<span><i style="background:${col(o.t)}"></i>${esc(TYPES[o.t].label.split(" (")[0].split(" / ")[0])} ${o.n}</span>`).join("")}</div>
+    <div class="grp-list">${items.map(d=>`<button data-id="${esc(d.id)}"><i class="dot${d.cluster==="external"?" ext":""}" style="background:${col(d.type)};color:${col(d.type)}"></i><span class="nm">${esc(d.name)}</span><span class="ci">${d.city?esc(d.city):""}</span></button>`).join("")}</div>`;
+  box.querySelector(".grp-x").onclick=()=>{state.group=null;render();};
+  box.querySelectorAll(".grp-list button").forEach(b=>b.onclick=()=>select(b.dataset.id));
+}
+function addGroupBack(box,d){
+  if(!state.group||!state.group.ids.includes(d.id))return;
+  const b=document.createElement("button"); b.className="grp-back"; b.textContent="← Back to "+state.group.name;
+  b.onclick=()=>{state.selected=null;render();}; box.prepend(b);
+}
 const SRCNOTE={web:"Location read from the member's own website.",cvr:"Location & founding year from the CVR business registry.",curated:"Head-office location added manually (site blocks crawling).",none:""};
 function renderDetail(){
   const d=byId(state.selected),box=document.getElementById("detail");
+  if(!d&&state.group)return renderGroupDetail(box);
   if(!d){box.innerHTML=`<div class="empty"><svg viewBox="0 0 24 24" stroke-width="1.6"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg><div>Select any member — a dot in a view or a row in the directory — to see its profile here.</div></div>`;return;}
-  if(d.src==="external")return renderExternalDetail(d,box);
+  if(d.src==="external"){renderExternalDetail(d,box);addGroupBack(box,d);return;}
   const c=col(d.type);
   const prof=`https://energycluster.dk/en/members/${encodeURIComponent(d.id)}`;
   box.innerHTML=`<div class="card-top"><div class="logo" style="background:${c}">${esc(d.name.replace(/[^A-Za-zÆØÅ0-9]/g,"").slice(0,2).toUpperCase())}</div>
@@ -760,6 +891,7 @@ function renderDetail(){
       <a href="${prof}" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" stroke-width="2"><path d="M14 4h6v6M20 4l-9 9M19 13v6a1 1 0 01-1 1H5a1 1 0 01-1-1V6a1 1 0 011-1h6"/></svg>Profile on energycluster.dk</a>
     </div>
     ${d.src&&SRCNOTE[d.src]?`<div class="srcnote">${SRCNOTE[d.src]} Type & stage are auto-classified.</div>`:`<div class="srcnote">No location found yet. Type & stage are auto-classified.</div>`}`;
+  addGroupBack(box,d);
 }
 
 // ---- render ----
@@ -812,7 +944,7 @@ document.getElementById("tabs").addEventListener("click",e=>{const b=e.target.cl
 document.getElementById("q").addEventListener("input",e=>{state.q=e.target.value;render();});
 document.getElementById("regionSel").addEventListener("change",e=>{state.region=e.target.value;render();});
 document.getElementById("stageSel").addEventListener("change",e=>{state.stage=e.target.value;render();});
-document.getElementById("resetBtn").addEventListener("click",()=>{state.types=new Set(Object.keys(TYPES));state.showExt=false;syncExtSwitch();state.region="";state.stage="";state.q="";state.selected=null;document.getElementById("q").value="";document.getElementById("regionSel").value="";document.getElementById("stageSel").value="";syncLegend();render();});
+document.getElementById("resetBtn").addEventListener("click",()=>{state.types=new Set(Object.keys(TYPES));state.showExt=false;syncExtSwitch();state.region="";state.stage="";state.q="";state.selected=null;state.group=null;document.getElementById("q").value="";document.getElementById("regionSel").value="";document.getElementById("stageSel").value="";syncLegend();render();});
 document.getElementById("themeBtn").addEventListener("click",()=>{const cur=document.documentElement.getAttribute("data-theme");const prefDark=matchMedia("(prefers-color-scheme:dark)").matches;document.documentElement.setAttribute("data-theme",cur?(cur==="dark"?"light":"dark"):(prefDark?"light":"dark"));render();});
 
 if(/match/i.test(location.hash)){state.view="match";syncTabs();}
@@ -829,6 +961,15 @@ svg.addEventListener("pointermove",e=>{if(!_drag)return;const p=vbPoint(e);state
 function _endDrag(e){if(_drag){_drag=false;svg.style.cursor=state.mapK>1?"grab":"";try{svg.releasePointerCapture(e.pointerId);}catch(_){ }}}
 svg.addEventListener("pointerup",_endDrag);
 svg.addEventListener("pointercancel",_endDrag);
+// a dot's or circle's name appears while the pointer (or keyboard focus) is on it
+function showHover(g){
+  const h=document.getElementById("mapHover"); if(!h)return; h.innerHTML="";
+  if(!g||!g._lab)return; const c=g._lab, up=c.y-c.r-7>12;
+  h.appendChild(el("text",{x:Math.max(60,Math.min(MAPW-60,c.x)),y:up?c.y-c.r-7:c.y+c.r+14,class:"n-label hov","text-anchor":"middle"},[txt(c.text)]));
+}
+svg.addEventListener("pointerover",e=>{if(state.view!=="map"||_drag)return;showHover(e.target.closest("g.node,g.bubble"));});
+svg.addEventListener("pointerleave",()=>showHover(null));
+svg.addEventListener("focusin",e=>{if(state.view==="map")showHover(e.target.closest("g.node,g.bubble"));});
 
 // ---- map skin toggle (Command / Atlas) ----
 document.getElementById("skinToggle").addEventListener("click",e=>{
@@ -839,7 +980,7 @@ document.getElementById("skinToggle").addEventListener("click",e=>{
 });
 
 // ---- cluster / dataset selector ----
-document.getElementById("ecoSel").addEventListener("change",e=>{state.cluster=e.target.value;state.selected=null;if(state.cluster==="all"){state.types=new Set(Object.keys(TYPES));state.showExt=true;syncExtSwitch();syncLegend();}render();});
+document.getElementById("ecoSel").addEventListener("change",e=>{state.cluster=e.target.value;state.selected=null;state.group=null;if(state.cluster==="all"){state.types=new Set(Object.keys(TYPES));state.showExt=true;syncExtSwitch();syncLegend();}render();});
 
 // ================= External Source (live companies from the Stakeholder Agency Supabase) =================
 const SUPA={base:"https://ctssnfncbjuvgwjzomzv.supabase.co/rest/v1",key:"sb_publishable_AKaamSfaZwa2cuAHnJEoAQ_efDySqjS",table:"ecosystem_companies"};
