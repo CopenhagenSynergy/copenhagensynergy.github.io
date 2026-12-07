@@ -240,10 +240,21 @@
     <div class="eco">
       <select id="ecoSel" aria-label="Select cluster or dataset">
         <option value="all">All companies</option>
-        <option value="energy" selected>Energy Cluster Denmark</option>
-        <option value="life" disabled>Life Sciences (coming soon)</option>
-        <option value="maritime" disabled>Maritime &amp; Blue (coming soon)</option>
-        <option value="robotics" disabled>Odense Robotics (coming soon)</option>
+        <optgroup label="Danish national clusters">
+          <option value="energy" selected>Energy Cluster Denmark</option>
+          <option value="clean">CLEAN</option>
+          <option value="fintech">Copenhagen Fintech</option>
+          <option value="lifescience">Danish Life Science Cluster</option>
+          <option value="digitallead">DigitalLead</option>
+          <option value="foodbio">Food &amp; Bio Cluster Denmark</option>
+          <option value="lifestyle">Lifestyle &amp; Design Cluster</option>
+          <option value="made">MADE – Manufacturing Academy of Denmark</option>
+          <option value="robotics">Odense Robotics</option>
+          <option value="vision">VisionDenmark</option>
+          <option value="webuild">We Build Denmark</option>
+          <option value="censec">CenSec – Defence, Space &amp; Security</option>
+          <option value="marlog">MARLOG – Maritime &amp; Logistics</option>
+        </optgroup>
       </select>
     </div>
     <span class="grow"></span>
@@ -341,7 +352,13 @@ const REGION_LABEL={Hovedstaden:"Hovedstaden",Sjaelland:"Sjælland",Syddanmark:"
 const cssvar=v=>getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 const col=t=>cssvar((TYPES[t]||TYPES.company).v);
 const txt=s=>document.createTextNode(s);
-const DATA = RAW.filter(d=>d&&d.name).map(d=>({...d, type:TYPES[d.type]?d.type:"company", cluster:"energy"}));
+// Links come from third-party sites and the company database: only http(s) addresses may reach href/src.
+function safeUrl(u){
+  let s=String(u==null?"":u).trim(); if(!s)return null;
+  if(!/^[a-z][a-z0-9+.-]*:/i.test(s))s="https://"+s.replace(/^\/+/,"");
+  try{const x=new URL(s); return (x.protocol==="http:"||x.protocol==="https:")&&x.hostname.includes(".")?x.href:null;}catch(e){return null;}
+}
+const DATA = RAW.filter(d=>d&&d.name).map(d=>({...d, type:TYPES[d.type]?d.type:"company", cluster:"energy", website:safeUrl(d.website)}));
 const byId=id=>DATA.find(d=>d.id===id);
 
 const state={view:"map",selected:null,cluster:"energy",types:new Set(Object.keys(TYPES).filter(t=>!TYPES[t].ext)),region:"",stage:"",q:"",mapK:1,mapTX:0,mapTY:0,mapStyle:"cmd",ov:{comp:true,chain:true,region:true}};
@@ -354,6 +371,8 @@ function searchHit(d,q){
   return false;
 }
 // External Source bypasses the cluster selector (it's a cross-cluster overlay); everything else is scoped by cluster.
+// Clusters that currently have a loaded member roster. Add a cluster's key here once its members are imported.
+const ROSTER_CLUSTERS=new Set(["energy"]);
 function inCluster(d){return d.cluster==="external"||state.cluster==="all"||d.cluster===state.cluster;}
 // Geography filter. "east" = Zealand, Lolland-Falster, Møn, Bornholm (Regions Hovedstaden + Sjælland); "west" = Jutland + Funen.
 const EAST_REGIONS=new Set(["Hovedstaden","Sjaelland"]), WEST_REGIONS=new Set(["Syddanmark","Midtjylland","Nordjylland"]);
@@ -738,6 +757,7 @@ function render(){
   const list=filtered(),m=VIEW_META[state.view];
   document.getElementById("viewTitle").textContent=m.t;
   document.getElementById("viewDesc").textContent=m.d;
+  if(state.cluster!=="all"&&!ROSTER_CLUSTERS.has(state.cluster)){const o=document.querySelector('#ecoSel option[value="'+state.cluster+'"]');document.getElementById("viewDesc").textContent=(o?o.textContent.trim():state.cluster)+" — member roster coming soon. Toggle External Source (left) to show Stakeholder Agency companies.";}
   RENDER[state.view](list);
   const isMap=state.view==="map";
   const zc=document.getElementById("zoomctl"); if(zc)zc.style.display=isMap?"flex":"none";
@@ -841,7 +861,7 @@ function geoCity(city){const n=normCity(city); if(!n)return null; if(CITY_GEO[n]
   for(const key in CITY_GEO){ if(n.startsWith(key+" ")||n.endsWith(" "+key)||n.indexOf(" "+key+" ")>=0)return CITY_GEO[key]; }
   return null;}
 function mapExternal(r){const g=geoCity(r.city);
-  return {id:"ext-"+r.id, name:r.name, website:r.website||(r.domain?("https://"+r.domain):null),
+  return {id:"ext-"+r.id, name:r.name, website:safeUrl(r.website)||safeUrl(r.domain),
     desc:r.description||r.business_summary||"", type:"external", stage:null, cluster:"external",
     region:g?g[2]:null, city:r.city||null, zip:null, lat:g?g[0]:null, lon:g?g[1]:null, founded:null, src:"external",
     industry:r.industry, classification:r.classification, categories:r.categories, tags:r.tags, objectives:r.objectives,
@@ -849,7 +869,7 @@ function mapExternal(r){const g=geoCity(r.city);
     value_add:r.value_add, investment_focus:r.investment_focus, investment_stage_preference:r.investment_stage_preference,
     target_regions:r.target_regions, ticket_size_min:r.ticket_size_min, ticket_size_max:r.ticket_size_max,
     fund_size:r.fund_size, amount_seeking:r.amount_seeking, employee_count:r.employee_count, annual_revenue:r.annual_revenue,
-    recent_news:r.recent_news, linkedin_url:r.linkedin_url, logo_url:r.logo_url, country:r.country,
+    recent_news:r.recent_news, linkedin_url:safeUrl(r.linkedin_url), logo_url:safeUrl(r.logo_url), country:r.country,
     last_investment_date:r.last_investment_date, open_to_co_invest:r.open_to_co_invest, ext_stage:r.stage};
 }
 function updateExtStatus(n){const e=document.getElementById("extStatus"); if(!e)return;
@@ -888,7 +908,7 @@ function renderExternalDetail(d,box){
   const ini=esc(d.name.replace(/[^A-Za-zÆØÅ0-9]/g,"").slice(0,2).toUpperCase());
   const logo=d.logo_url?`<div class="logo" style="background:#fff;overflow:hidden"><img src="${esc(d.logo_url)}" alt="" style="width:100%;height:100%;object-fit:contain" onerror="this.parentNode.innerHTML='${ini}';this.parentNode.style.background='${c}';this.parentNode.style.color='#fff'"></div>`
     :`<div class="logo" style="background:${c}">${ini}</div>`;
-  const news=Array.isArray(d.recent_news)&&d.recent_news.length?`<div class="desc"><b style="color:var(--fg)">Recent news</b><br>${d.recent_news.slice(0,4).map(it=>{const t=esc((it&&(it.title||it.headline||it.text))||"");const u=it&&(it.url||it.link);return u?`<a href="${esc(u)}" target="_blank" rel="noopener">${t||esc(u)}</a>`:t;}).filter(Boolean).join("<br>")}</div>`:"";
+  const news=Array.isArray(d.recent_news)&&d.recent_news.length?`<div class="desc"><b style="color:var(--fg)">Recent news</b><br>${d.recent_news.slice(0,4).map(it=>{const t=esc((it&&(it.title||it.headline||it.text))||"");const u=safeUrl(it&&(it.url||it.link));return u?`<a href="${esc(u)}" target="_blank" rel="noopener">${t||esc(u)}</a>`:t;}).filter(Boolean).join("<br>")}</div>`:"";
   const para=(label,v)=>v?`<div class="desc"><b style="color:var(--fg)">${label}</b><br>${esc(v.length>400?v.slice(0,398)+"…":v)}</div>`:"";
   box.innerHTML=`<div class="card-top">${logo}
     <div><h3>${esc(d.name)}</h3><span class="tpill" style="background:${c}22;color:${c}"><span class="dot" style="background:${c}"></span>External Source</span></div></div>
